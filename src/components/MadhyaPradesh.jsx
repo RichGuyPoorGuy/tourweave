@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MapContainer, GeoJSON } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import mpDataRaw from '../data/mp.geojson?raw';
+import { getHeritageSummary } from '../services/ai/heritageService';
 import './StateMap.css';
 
-// Helper to fix coordinates if they are scaled incorrectly (from your HTML logic)
 const normalizeCoordinates = (coords) => {
   if (!Array.isArray(coords)) return coords;
   if (coords.length === 2 && typeof coords[0] === 'number') {
@@ -36,7 +36,25 @@ const mpData = fixGeoJSONCoordinates(JSON.parse(mpDataRaw));
 const MadhyaPradesh = () => {
   const [selectedDistrict, setSelectedDistrict] = useState(null);
   const [hoveredDistrict, setHoveredDistrict] = useState(null);
+  const [aiSummary, setAiSummary] = useState(null);
+  const [loadingSummary, setLoadingSummary] = useState(false);
+  const [language, setLanguage] = useState('English');
   const navigate = useNavigate();
+
+  // Fetch AI History Summary whenever selection or language changes
+  useEffect(() => {
+    if (selectedDistrict) {
+      const fetchHistory = async () => {
+        setLoadingSummary(true);
+        const summary = await getHeritageSummary(selectedDistrict, language);
+        setAiSummary(summary);
+        setLoadingSummary(false);
+      };
+      fetchHistory();
+    } else {
+      setAiSummary(null);
+    }
+  }, [selectedDistrict, language]);
 
 
 
@@ -137,6 +155,18 @@ const MadhyaPradesh = () => {
     });
   };
 
+  const handleVoiceGuidance = () => {
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      return;
+    }
+    const textToSpeak = aiSummary || activeDesc;
+    const utterance = new SpeechSynthesisUtterance(textToSpeak);
+    utterance.lang = language === 'Hinglish' ? 'hi-IN' : 'en-IN';
+    utterance.rate = 0.9;
+    window.speechSynthesis.speak(utterance);
+  };
+
   return (
     <div className="state-map-container" style={mpStyles}>
       <div className="dashboard-card">
@@ -162,6 +192,27 @@ const MadhyaPradesh = () => {
         <div className="content-section">
           <div className="content-header">
             <h1>Discover the Districts</h1>
+            {selectedDistrict && (
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                <button 
+                  className="voice-btn" 
+                  onClick={handleVoiceGuidance}
+                  title="Voice Guidance"
+                >
+                  <i className="fa-solid fa-volume-high"></i>
+                </button>
+                <div className="language-toggle">
+                  <span 
+                    className={`lang-option ${language === 'English' ? 'active' : ''}`}
+                    onClick={() => setLanguage('English')}
+                  >English</span>
+                  <span 
+                    className={`lang-option ${language === 'Hinglish' ? 'active' : ''}`}
+                    onClick={() => setLanguage('Hinglish')}
+                  >Hinglish</span>
+                </div>
+              </div>
+            )}
           </div>
           
           <div className="featured-image-container">
@@ -175,7 +226,11 @@ const MadhyaPradesh = () => {
 
           <div className="district-info">
             <h2 className="district-title">{activeTitle}</h2>
-            <p className="district-desc">{activeDesc}</p>
+            {loadingSummary ? (
+              <p className="district-desc pulsing">AI Assistant is summarizing heritage history...</p>
+            ) : (
+              <p className="district-desc">{aiSummary || activeDesc}</p>
+            )}
           </div>
 
           <div className="footer-controls">

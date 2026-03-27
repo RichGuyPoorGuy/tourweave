@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MapContainer, GeoJSON } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import keralaDataRaw from '../data/kerala.geojson?raw';
+import { getHeritageSummary } from '../services/ai/heritageService';
 import './StateMap.css';
 
-// Helper to fix coordinates
 const normalizeCoordinates = (coords) => {
   if (!Array.isArray(coords)) return coords;
   if (coords.length === 2 && typeof coords[0] === 'number') {
@@ -36,7 +36,37 @@ const keralaData = fixGeoJSONCoordinates(JSON.parse(keralaDataRaw));
 const Kerala = () => {
   const [selectedDistrict, setSelectedDistrict] = useState(null);
   const [hoveredDistrict, setHoveredDistrict] = useState(null);
+  const [aiSummary, setAiSummary] = useState(null);
+  const [loadingSummary, setLoadingSummary] = useState(false);
+  const [language, setLanguage] = useState('English');
   const navigate = useNavigate();
+
+  // Fetch AI History Summary
+  useEffect(() => {
+    if (selectedDistrict) {
+      const fetchHistory = async () => {
+        setLoadingSummary(true);
+        const summary = await getHeritageSummary(selectedDistrict, language);
+        setAiSummary(summary);
+        setLoadingSummary(false);
+      };
+      fetchHistory();
+    } else {
+      setAiSummary(null);
+    }
+  }, [selectedDistrict, language]);
+
+  const handleVoiceGuidance = () => {
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      return;
+    }
+    const textToSpeak = aiSummary || (districtDescriptions[hoveredDistrict || selectedDistrict] || activeDesc);
+    const utterance = new SpeechSynthesisUtterance(textToSpeak);
+    utterance.lang = language === 'Hinglish' ? 'hi-IN' : 'en-IN';
+    utterance.rate = 0.9;
+    window.speechSynthesis.speak(utterance);
+  };
 
   const districtDescriptions = {
             'Kasaragod': 'Known for its rich cultural heritage, Kasaragod is famous for the traditional Theyyam dance and the historic Bekal Fort. It\'s the northernmost district of Kerala with beautiful beaches and a blend of Tulu and Malayalam cultures.',
@@ -122,6 +152,27 @@ const Kerala = () => {
         <div className="content-section">
           <div className="content-header">
             <h1>Discover Kerala</h1>
+            {selectedDistrict && (
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                <button 
+                  className="voice-btn" 
+                  onClick={handleVoiceGuidance}
+                  title="Voice Guidance"
+                >
+                  <i className="fa-solid fa-volume-high"></i>
+                </button>
+                <div className="language-toggle">
+                  <span 
+                    className={`lang-option ${language === 'English' ? 'active' : ''}`}
+                    onClick={() => setLanguage('English')}
+                  >English</span>
+                  <span 
+                    className={`lang-option ${language === 'Hinglish' ? 'active' : ''}`}
+                    onClick={() => setLanguage('Hinglish')}
+                  >Hinglish</span>
+                </div>
+              </div>
+            )}
           </div>
           
           <div className="featured-image-container">
@@ -135,7 +186,11 @@ const Kerala = () => {
 
           <div className="district-info">
             <h2 className="district-title">{activeTitle}</h2>
-            <p className="district-desc">{activeDesc}</p>
+            {loadingSummary ? (
+              <p className="district-desc pulsing">AI Assistant is summarizing {activeTitle}...</p>
+            ) : (
+              <p className="district-desc">{aiSummary || activeDesc}</p>
+            )}
           </div>
 
           <div className="footer-controls">

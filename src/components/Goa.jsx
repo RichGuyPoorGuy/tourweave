@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MapContainer, GeoJSON } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import goaDataRaw from '../data/goa.geojson?raw';
+import { getHeritageSummary } from '../services/ai/heritageService';
 import './StateMap.css';
 
 // Helper to fix coordinates
@@ -36,7 +37,37 @@ const goaData = fixGeoJSONCoordinates(JSON.parse(goaDataRaw));
 const Goa = () => {
   const [selectedDistrict, setSelectedDistrict] = useState(null);
   const [hoveredDistrict, setHoveredDistrict] = useState(null);
+  const [aiSummary, setAiSummary] = useState(null);
+  const [loadingSummary, setLoadingSummary] = useState(false);
+  const [language, setLanguage] = useState('English');
   const navigate = useNavigate();
+
+  // Fetch AI History Summary
+  useEffect(() => {
+    if (selectedDistrict) {
+      const fetchHistory = async () => {
+        setLoadingSummary(true);
+        const summary = await getHeritageSummary(selectedDistrict, language);
+        setAiSummary(summary);
+        setLoadingSummary(false);
+      };
+      fetchHistory();
+    } else {
+      setAiSummary(null);
+    }
+  }, [selectedDistrict, language]);
+
+  const handleVoiceGuidance = () => {
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      return;
+    }
+    const textToSpeak = aiSummary || (districtDescriptions[hoveredDistrict || selectedDistrict] || activeDesc);
+    const utterance = new SpeechSynthesisUtterance(textToSpeak);
+    utterance.lang = language === 'Hinglish' ? 'hi-IN' : 'en-IN';
+    utterance.rate = 0.9;
+    window.speechSynthesis.speak(utterance);
+  };
 
   const districtDescriptions = {
     'North Goa': 'North Goa is known for its vibrant beaches, historic forts, and Portuguese colonial architecture. It\'s home to popular tourist destinations like Calangute and Baga beaches, as well as the historic Fort Aguada. The district is famous for its cashew plantations and is a major hub for tourism and agriculture.',
@@ -110,6 +141,27 @@ const Goa = () => {
         <div className="content-section">
           <div className="content-header">
             <h1>Discover Goa</h1>
+            {selectedDistrict && (
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                <button 
+                  className="voice-btn" 
+                  onClick={handleVoiceGuidance}
+                  title="Voice Guidance"
+                >
+                  <i className="fa-solid fa-volume-high"></i>
+                </button>
+                <div className="language-toggle">
+                  <span 
+                    className={`lang-option ${language === 'English' ? 'active' : ''}`}
+                    onClick={() => setLanguage('English')}
+                  >English</span>
+                  <span 
+                    className={`lang-option ${language === 'Hinglish' ? 'active' : ''}`}
+                    onClick={() => setLanguage('Hinglish')}
+                  >Hinglish</span>
+                </div>
+              </div>
+            )}
           </div>
           
           <div className="featured-image-container">
@@ -123,7 +175,11 @@ const Goa = () => {
 
           <div className="district-info">
             <h2 className="district-title">{activeTitle}</h2>
-            <p className="district-desc">{activeDesc}</p>
+            {loadingSummary ? (
+              <p className="district-desc pulsing">AI Assistant is summarizing {activeTitle}...</p>
+            ) : (
+              <p className="district-desc">{aiSummary || activeDesc}</p>
+            )}
           </div>
 
           <div className="footer-controls">

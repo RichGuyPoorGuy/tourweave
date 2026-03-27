@@ -2,24 +2,53 @@ import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, GeoJSON } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
-import indiaDataRaw from '../data/india.geojson?raw'; // Import as raw string
+import indiaDataRaw from '../data/india.geojson?raw';
+import { getHeritageSummary } from '../services/ai/heritageService';
 import './IndiaMap.css';
 
-// Parse the raw string into a JSON object
 const indiaData = JSON.parse(indiaDataRaw);
 
 const IndiaMap = () => {
   const [selectedState, setSelectedState] = useState(null);
   const [hoveredState, setHoveredState] = useState(null);
+  const [aiSummary, setAiSummary] = useState(null);
+  const [loadingSummary, setLoadingSummary] = useState(false);
+  const [language, setLanguage] = useState('English');
   const location = useLocation();
   const navigate = useNavigate();
 
   useEffect(() => {
     if (location.state?.targetState) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSelectedState(location.state.targetState);
     }
   }, [location]);
+
+  // Fetch AI History Summary
+  useEffect(() => {
+    if (selectedState && selectedState !== 'India') {
+      const fetchHistory = async () => {
+        setLoadingSummary(true);
+        const summary = await getHeritageSummary(selectedState, language);
+        setAiSummary(summary);
+        setLoadingSummary(false);
+      };
+      fetchHistory();
+    } else {
+      setAiSummary(null);
+    }
+  }, [selectedState, language]);
+
+  const handleVoiceGuidance = () => {
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      return;
+    }
+    const textToSpeak = aiSummary || (stateInfo[hoveredState || selectedState || 'India']?.desc);
+    const utterance = new SpeechSynthesisUtterance(textToSpeak);
+    utterance.lang = language === 'Hinglish' ? 'hi-IN' : 'en-IN';
+    utterance.rate = 0.9;
+    window.speechSynthesis.speak(utterance);
+  };
 
   // State Data (Descriptions and Images) from original india.html
   const stateInfo = {
@@ -110,6 +139,27 @@ const IndiaMap = () => {
         <div className="content-section">
           <div className="content-header">
             <h1>Incredible India</h1>
+            {selectedState && (
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                <button 
+                  className="voice-btn" 
+                  onClick={handleVoiceGuidance}
+                  title="Voice Guidance"
+                >
+                  <i className="fa-solid fa-volume-high"></i>
+                </button>
+                <div className="language-toggle">
+                  <span 
+                    className={`lang-option ${language === 'English' ? 'active' : ''}`}
+                    onClick={() => setLanguage('English')}
+                  >English</span>
+                  <span 
+                    className={`lang-option ${language === 'Hinglish' ? 'active' : ''}`}
+                    onClick={() => setLanguage('Hinglish')}
+                  >Hinglish</span>
+                </div>
+              </div>
+            )}
           </div>
           
           <div className="featured-image-container">
@@ -123,7 +173,11 @@ const IndiaMap = () => {
 
           <div className="district-info">
             <h2 className="district-title">{activeStateName}</h2>
-            <p className="district-desc">{activeInfo.desc}</p>
+            {loadingSummary ? (
+              <p className="district-desc pulsing">AI Assistant is summarizing {activeStateName}...</p>
+            ) : (
+              <p className="district-desc">{aiSummary || activeInfo.desc}</p>
+            )}
           </div>
 
           <div className="footer-controls">
